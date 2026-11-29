@@ -1,0 +1,10 @@
+{
+  "name": "Barber La Roma",
+  "short_name": "La Roma",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0b0b",
+  "theme_color": "#101010",
+  "lang": "ar",
+  "dir": "rtl"
+}
