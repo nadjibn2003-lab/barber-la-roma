@@ -3,8 +3,7 @@ import { initializeApp } from "https://www.gstatic.com/firebasejs/10.14.1/fireba
 
 import {
   getAuth,
-  RecaptchaVerifier,
-  signInWithPhoneNumber,
+  signInAnonymously,
   signInWithEmailAndPassword,
   onAuthStateChanged,
   signOut
@@ -15,8 +14,8 @@ import {
   doc,
   getDoc,
   setDoc,
-  addDoc,
   updateDoc,
+  addDoc,
   collection,
   query,
   where,
@@ -26,7 +25,7 @@ import {
 
 // Firebase configuration
 const firebaseConfig = {
-  apiKey: "AIzaSyB8duYlpPuu1WjpYguZuuaIfYMO2NqieVQ",
+  apiKey: "AIzaSyB8duYlpPuu1WjpYguZuuaIfYMO2NqieQ",
   authDomain: "barber-la-roma.firebaseapp.com",
   projectId: "barber-la-roma",
   storageBucket: "barber-la-roma.firebasestorage.app",
@@ -34,44 +33,37 @@ const firebaseConfig = {
   appId: "1:365938875992:web:59d4963ffec4a53449f42d"
 };
 
-// Initialize Firebase
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
 
-// Application state
+const $ = id => document.getElementById(id);
+
 let currentUser = null;
-let confirmationResult = null;
-let recaptchaVerifier = null;
-let bookingsListener = null;
-let myBookingsListener = null;
-let installPrompt = null;
+let customerProfile = null;
+let stopBookings = null;
+let stopMyBookings = null;
+
 let shopSettings = {
   hours: "09:00-20:00",
   duration: 30,
   isOpen: true
 };
 
-// Helpers
-const $ = id => document.getElementById(id);
-
-function showMessage(id, message) {
-  const element = $(id);
-  if (element) element.textContent = message;
-}
-
-function showScreen(screenId) {
+function showScreen(id) {
   document.querySelectorAll(".screen").forEach(screen => {
     screen.classList.add("hidden");
   });
 
-  const target = $(screenId);
-  if (target) target.classList.remove("hidden");
-
+  $(id)?.classList.remove("hidden");
   window.scrollTo(0, 0);
 }
 
-function escapeHtml(value) {
+function message(id, value) {
+  if ($(id)) $(id).textContent = value;
+}
+
+function escapeHTML(value) {
   return String(value ?? "").replace(/[&<>"']/g, char => ({
     "&": "&amp;",
     "<": "&lt;",
@@ -81,478 +73,263 @@ function escapeHtml(value) {
   })[char]);
 }
 
-function localDateString(date = new Date()) {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, "0");
-  const day = String(date.getDate()).padStart(2, "0");
-  return `${year}-${month}-${day}`;
+function today() {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+}
+
+function normalizePhone(raw) {
+  let phone = String(raw || "").replace(/[\s\-().]/g, "");
+
+  if (/^0[567]\d{8}$/.test(phone)) {
+    phone = "+213" + phone.slice(1);
+  } else if (/^213[567]\d{8}$/.test(phone)) {
+    phone = "+" + phone;
+  }
+
+  if (!/^\+213[567]\d{8}$/.test(phone)) {
+    throw new Error("أدخل رقم هاتف جزائري صحيحًا، مثل 0550123456");
+  }
+
+  return phone;
 }
 
 function stopListeners() {
-  if (bookingsListener) {
-    bookingsListener();
-    bookingsListener = null;
+  if (stopBookings) {
+    stopBookings();
+    stopBookings = null;
   }
 
-  if (myBookingsListener) {
-    myBookingsListener();
-    myBookingsListener = null;
+  if (stopMyBookings) {
+    stopMyBookings();
+    stopMyBookings = null;
   }
 }
 
-// Navigation
-$("toAuth")?.addEventListener("click", () => {
+// التنقل بين الصفحات
+$("toAuth").onclick = () => {
+  message("authMsg", "");
   showScreen("auth");
-});
+};
 
-$("adminEntry")?.addEventListener("click", () => {
-  showScreen("adminLogin");
-});
+$("adminEntry").onclick = () => showScreen("adminLogin");
 
 document.querySelectorAll("[data-go]").forEach(button => {
-  button.addEventListener("click", () => {
-    showScreen(button.dataset.go);
-  });
+  button.addEventListener("click", () => showScreen(button.dataset.go));
 });
 
-// Phone authentication
-$("sendCode")?.addEventListener("click", async () => {
-  const phone = $("regPhone").value.trim();
+// تسجيل الزبون دون SMS
+$("customerRegisterForm").addEventListener("submit", async event => {
+  event.preventDefault();
 
-  if (!phone.startsWith("+") || phone.length < 10) {
-    showMessage("authMsg", "أدخل رقم الهاتف مع رمز الدولة، مثال +213XXXXXXXXX");
+  const name = $("customerName").value.trim().replace(/\s+/g, " ");
+  let phone;
+
+  if (name.length < 2 || name.length > 60) {
+    message("authMsg", "يرجى إدخال اسم صحيح.");
     return;
   }
 
   try {
-    $("sendCode").disabled = true;
-    showMessage("authMsg", "جارٍ إرسال رمز التحقق...");
-
-    if (!recaptchaVerifier) {
-      recaptchaVerifier = new RecaptchaVerifier(
-        auth,
-        "recaptcha-container",
-        { size: "normal" }
-      );
-    }
-
-    confirmationResult = await signInWithPhoneNumber(
-      auth,
-      phone,
-      recaptchaVerifier
-    );
-
-    $("codeArea").classList.remove("hidden");
-    showMessage("authMsg", "تم إرسال الرمز. تحقق من رسائل هاتفك.");
+    phone = normalizePhone($("customerPhone").value);
   } catch (error) {
-    console.error(error);
-    showMessage("authMsg", "تعذر إرسال الرمز: " + error.message);
-
-    if (recaptchaVerifier) {
-      try {
-        await recaptchaVerifier.clear();
-      } catch (_) {}
-      recaptchaVerifier = null;
-    }
-  } finally {
-    $("sendCode").disabled = false;
-  }
-});
-
-$("verifyCode")?.addEventListener("click", async () => {
-  const code = $("smsCode").value.trim();
-
-  if (!confirmationResult || code.length < 4) {
-    showMessage("authMsg", "أدخل رمز التحقق الذي وصلك.");
+    message("authMsg", error.message);
     return;
   }
 
+  const button = $("registerCustomer");
+  button.disabled = true;
+  message("authMsg", "جارٍ تسجيلك...");
+
   try {
-    $("verifyCode").disabled = true;
-    showMessage("authMsg", "جارٍ التحقق...");
+    let user = auth.currentUser;
 
-    const result = await confirmationResult.confirm(code);
-    const user = result.user;
+    // لا نستخدم جلسة المدير كجلسة زبون
+    if (!user || !user.isAnonymous) {
+      const result = await signInAnonymously(auth);
+      user = result.user;
+    }
 
-    await setDoc(doc(db, "users", user.uid), {
-      phone: user.phoneNumber || "",
-      role: "customer",
-      active: true,
-      lastLogin: serverTimestamp()
-    }, { merge: true });
+    const userRef = doc(db, "users", user.uid);
+    const userSnap = await getDoc(userRef);
+
+    if (userSnap.exists()) {
+      const oldProfile = userSnap.data();
+
+      if (oldProfile.role !== "customer" || oldProfile.active !== true) {
+        throw new Error("الحساب غير مسموح له بالحجز.");
+      }
+
+      await updateDoc(userRef, {
+        name: name,
+        phone: phone
+      });
+    } else {
+      await setDoc(userRef, {
+        name: name,
+        phone: phone,
+        role: "customer",
+        active: true,
+        createdAt: serverTimestamp()
+      });
+    }
 
     currentUser = user;
+    customerProfile = {
+      name: name,
+      phone: phone,
+      role: "customer",
+      active: true
+    };
+
+    $("customerWelcome").textContent = name;
+    $("customerPhoneDisplay").textContent = phone;
+
+    await loadShopSettings();
     showScreen("customer");
     loadMyBookings(user.uid);
-    showMessage("authMsg", "");
+    message("authMsg", "");
+
   } catch (error) {
     console.error(error);
-    showMessage("authMsg", "رمز غير صحيح أو انتهت صلاحيته: " + error.message);
+    message("authMsg", "تعذر التسجيل: " + error.message);
   } finally {
-    $("verifyCode").disabled = false;
+    button.disabled = false;
   }
 });
 
-// Admin authentication
-$("adminForm")?.addEventListener("submit", async event => {
+// دخول المدير
+$("adminForm").addEventListener("submit", async event => {
   event.preventDefault();
 
   const email = $("adminEmail").value.trim();
   const password = $("adminPassword").value;
 
-  try {
-    showMessage("adminMsg", "جارٍ تسجيل الدخول...");
+  message("adminMsg", "جارٍ تسجيل الدخول...");
 
+  try {
     const result = await signInWithEmailAndPassword(auth, email, password);
     const user = result.user;
 
-    const adminDoc = await getDoc(doc(db, "users", user.uid));
+    const adminSnap = await getDoc(doc(db, "users", user.uid));
 
     if (
-      !adminDoc.exists() ||
-      adminDoc.data().role !== "admin" ||
-      adminDoc.data().active !== true
+      !adminSnap.exists() ||
+      adminSnap.data().role !== "admin" ||
+      adminSnap.data().active !== true
     ) {
       await signOut(auth);
-      showMessage("adminMsg", "هذا الحساب ليس حساب المدير المصرح به.");
+      message("adminMsg", "هذا الحساب ليس حساب المدير.");
       return;
     }
 
     currentUser = user;
+    customerProfile = null;
+
+    await loadShopSettings();
     showScreen("admin");
-    await loadSettings();
     loadAllBookings();
+
   } catch (error) {
     console.error(error);
-    showMessage("adminMsg", "تعذر الدخول: " + error.message);
+    message("adminMsg", "تعذر الدخول. تحقق من البريد وكلمة المرور.");
   }
 });
 
-// Authentication state
+// استعادة الجلسة عند فتح التطبيق
 onAuthStateChanged(auth, async user => {
   currentUser = user;
 
   if (!user) {
+    customerProfile = null;
     stopListeners();
+    showScreen("landing");
     return;
   }
 
   try {
-    const userDoc = await getDoc(doc(db, "users", user.uid));
+    const profileSnap = await getDoc(doc(db, "users", user.uid));
 
-    if (
-      userDoc.exists() &&
-      userDoc.data().role === "admin" &&
-      userDoc.data().active === true
-    ) {
+    if (!profileSnap.exists()) {
+      if (user.isAnonymous) {
+        showScreen("auth");
+      } else {
+        showScreen("landing");
+      }
+      return;
+    }
+
+    const profile = profileSnap.data();
+
+    if (profile.role === "admin" && profile.active === true && !user.isAnonymous) {
+      customerProfile = null;
+      await loadShopSettings();
       showScreen("admin");
-      await loadSettings();
       loadAllBookings();
-    } else if (user.phoneNumber) {
+      return;
+    }
+
+    if (profile.role === "customer" && profile.active === true && user.isAnonymous) {
+      customerProfile = profile;
+      $("customerWelcome").textContent = profile.name || "";
+      $("customerPhoneDisplay").textContent = profile.phone || "";
+
+      await loadShopSettings();
       showScreen("customer");
       loadMyBookings(user.uid);
-    } else {
-      await signOut(auth);
-      showScreen("landing");
+      return;
     }
+
+    await signOut(auth);
+    showScreen("landing");
+
   } catch (error) {
-    console.error("Authentication check:", error);
+    console.error(error);
     showScreen("landing");
   }
 });
 
-// Customer bookings
-$("bookingForm")?.addEventListener("submit", async event => {
-  event.preventDefault();
-
-  if (!currentUser || !currentUser.phoneNumber) {
-    showMessage("bookingMsg", "سجل الدخول أولاً.");
-    return;
-  }
-
-  const service = $("service").value;
-  const date = $("date").value;
-  const time = $("time").value;
-  const note = $("note").value.trim();
-
-  if (!date || !time) {
-    showMessage("bookingMsg", "اختر التاريخ والساعة.");
-    return;
-  }
-
-  if (!shopSettings.isOpen) {
-    showMessage("bookingMsg", "المحل غير متاح حاليًا.");
-    return;
-  }
-
-  if (date < localDateString()) {
-    showMessage("bookingMsg", "لا يمكنك اختيار تاريخ مضى.");
-    return;
-  }
-
+// تحميل إعدادات المحل
+async function loadShopSettings() {
   try {
-    showMessage("bookingMsg", "جارٍ إرسال طلبك...");
+    const snap = await getDoc(doc(db, "settings", "shop"));
 
-    await addDoc(collection(db, "bookings"), {
-      userId: currentUser.uid,
-      phone: currentUser.phoneNumber,
-      service,
-      date,
-      time,
-      note,
-      status: "pending",
-      createdAt: serverTimestamp()
-    });
-
-    $("bookingForm").reset();
-    $("time").innerHTML = '<option value="">اختر التاريخ أولاً</option>';
-    showMessage("bookingMsg", "تم إرسال طلبك بنجاح. انتظر موافقة الحلاق.");
-  } catch (error) {
-    console.error(error);
-    showMessage("bookingMsg", "تعذر إرسال الحجز: " + error.message);
-  }
-});
-
-// Load customer's bookings
-function loadMyBookings(uid) {
-  if (myBookingsListener) myBookingsListener();
-
-  const q = query(
-    collection(db, "bookings"),
-    where("userId", "==", uid)
-  );
-
-  myBookingsListener = onSnapshot(q, snapshot => {
-    const container = $("myBookings");
-
-    if (!container) return;
-
-    if (snapshot.empty) {
-      container.textContent = "لا توجد مواعيد بعد.";
-      return;
-    }
-
-    const items = [];
-
-    snapshot.forEach(item => {
-      const booking = item.data();
-
-      items.push(`
-        <div class="panel">
-          <b>${escapeHtml(booking.service)}</b>
-          <p>التاريخ: ${escapeHtml(booking.date)}</p>
-          <p>الساعة: ${escapeHtml(booking.time)}</p>
-          <p>الحالة: ${escapeHtml(statusText(booking.status))}</p>
-        </div>
-      `);
-    });
-
-    container.innerHTML = items.join("");
-  }, error => {
-    console.error(error);
-    showMessage("bookingMsg", "تعذر تحميل مواعيدك.");
-  });
-}
-
-function statusText(status) {
-  const labels = {
-    pending: "قيد الانتظار",
-    accepted: "مقبول",
-    rejected: "مرفوض"
-  };
-
-  return labels[status] || status || "غير معروف";
-}
-
-// Admin bookings
-function loadAllBookings() {
-  if (bookingsListener) bookingsListener();
-
-  bookingsListener = onSnapshot(collection(db, "bookings"), snapshot => {
-    const container = $("allBookings");
-
-    if (!container) return;
-
-    let pendingCount = 0;
-    let todayCount = 0;
-    const todayDate = localDateString();
-    const items = [];
-
-    snapshot.forEach(item => {
-      const booking = item.data();
-
-      if (booking.status === "pending") pendingCount++;
-
-      if (
-        booking.status === "accepted" &&
-        booking.date === todayDate
-      ) {
-        todayCount++;
-      }
-
-      items.push(`
-        <div class="panel">
-          <b>${escapeHtml(booking.service)}</b>
-          <p>الهاتف: ${escapeHtml(booking.phone)}</p>
-          <p>التاريخ: ${escapeHtml(booking.date)}</p>
-          <p>الساعة: ${escapeHtml(booking.time)}</p>
-          <p>ملاحظة: ${escapeHtml(booking.note || "لا توجد")}</p>
-          <p>الحالة: ${escapeHtml(statusText(booking.status))}</p>
-
-          ${
-            booking.status === "pending"
-              ? `
-                <button class="gold" data-action="accept" data-id="${escapeHtml(item.id)}">قبول</button>
-                <button class="outline" data-action="reject" data-id="${escapeHtml(item.id)}">رفض</button>
-              `
-              : ""
-          }
-        </div>
-      `);
-    });
-
-    $("pending").textContent = pendingCount;
-    $("today").textContent = todayCount;
-    container.innerHTML = items.length ? items.join("") : "لا توجد حجوزات.";
-  }, error => {
-    console.error(error);
-    showMessage("settingsMsg", "تعذر تحميل الحجوزات: " + error.message);
-  });
-}
-
-// Accept / reject booking
-$("allBookings")?.addEventListener("click", async event => {
-  const button = event.target.closest("[data-action]");
-  if (!button) return;
-
-  if (!currentUser) return;
-
-  const id = button.dataset.id;
-  const action = button.dataset.action;
-  const newStatus = action === "accept" ? "accepted" : "rejected";
-
-  try {
-    await updateDoc(doc(db, "bookings", id), {
-      status: newStatus,
-      updatedAt: serverTimestamp()
-    });
-  } catch (error) {
-    console.error(error);
-    alert("تعذر تحديث الحجز: " + error.message);
-  }
-});
-
-// Shop settings
-async function loadSettings() {
-  try {
-    const settingsDoc = await getDoc(doc(db, "settings", "shop"));
-
-    if (settingsDoc.exists()) {
+    if (snap.exists()) {
       shopSettings = {
         ...shopSettings,
-        ...settingsDoc.data()
+        ...snap.data()
       };
     }
 
-    $("hours").value = shopSettings.hours || "09:00-20:00";
-    $("duration").value = shopSettings.duration || 30;
+    if ($("hours")) $("hours").value = shopSettings.hours || "09:00-20:00";
+    if ($("duration")) $("duration").value = shopSettings.duration || 30;
 
-    addShopStatusControl();
-    updateShopStatusText();
+    updateShopStatus();
+    generateTimes();
+
   } catch (error) {
-    console.error(error);
-    showMessage("settingsMsg", "تعذر تحميل إعدادات المحل.");
+    console.error("Settings:", error);
   }
 }
 
-function addShopStatusControl() {
-  const settingsPanel = $("settings")?.parentElement;
-  if (!settingsPanel || $("shopStatusButton")) return;
-
-  const wrapper = document.createElement("div");
-  wrapper.className = "panel";
-  wrapper.innerHTML = `
-    <h3>حالة المحل</h3>
-    <p id="shopStatusText"></p>
-    <button id="shopStatusButton" class="gold" type="button">
-      تغيير حالة المحل
-    </button>
-  `;
-
-  settingsPanel.appendChild(wrapper);
-
-  $("shopStatusButton").addEventListener("click", async () => {
-    shopSettings.isOpen = !shopSettings.isOpen;
-
-    try {
-      await setDoc(doc(db, "settings", "shop"), {
-        isOpen: shopSettings.isOpen
-      }, { merge: true });
-
-      updateShopStatusText();
-    } catch (error) {
-      console.error(error);
-      shopSettings.isOpen = !shopSettings.isOpen;
-      alert("تعذر تغيير حالة المحل: " + error.message);
-    }
-  });
-}
-
-function updateShopStatusText() {
-  if ($("shopStatusText")) {
-    $("shopStatusText").textContent =
-      shopSettings.isOpen ? "المحل متاح لاستقبال الحجوزات" : "المحل مغلق أو غير متاح";
-  }
-
-  if ($("shopStatusButton")) {
-    $("shopStatusButton").textContent =
-      shopSettings.isOpen ? "إغلاق المحل مؤقتًا" : "فتح المحل";
-  }
-}
-
-$("settings")?.addEventListener("submit", async event => {
-  event.preventDefault();
-
-  const hours = $("hours").value.trim();
-  const duration = Number($("duration").value);
-
-  if (!hours || !Number.isInteger(duration) || duration < 15 || duration > 180) {
-    showMessage("settingsMsg", "تحقق من ساعات العمل ومدة الموعد.");
-    return;
-  }
-
-  try {
-    await setDoc(doc(db, "settings", "shop"), {
-      hours,
-      duration
-    }, { merge: true });
-
-    shopSettings.hours = hours;
-    shopSettings.duration = duration;
-
-    showMessage("settingsMsg", "تم حفظ إعدادات المحل.");
-  } catch (error) {
-    console.error(error);
-    showMessage("settingsMsg", "تعذر حفظ الإعدادات: " + error.message);
-  }
-});
-
-// Generate appointment times
+// إنشاء قائمة ساعات المواعيد
 function generateTimes() {
   const select = $("time");
   if (!select) return;
 
   select.innerHTML = '<option value="">اختر الساعة</option>';
 
-  const [startText, endText] = (shopSettings.hours || "09:00-20:00").split("-");
-  const [startHour, startMinute] = (startText || "09:00").split(":").map(Number);
-  const [endHour, endMinute] = (endText || "20:00").split(":").map(Number);
+  const parts = (shopSettings.hours || "09:00-20:00").split("-");
+  if (parts.length !== 2) return;
 
-  let current = startHour * 60 + startMinute;
-  const end = endHour * 60 + endMinute;
+  const start = parts[0].split(":").map(Number);
+  const end = parts[1].split(":").map(Number);
+
+  let current = start[0] * 60 + start[1];
+  const finish = end[0] * 60 + end[1];
   const duration = Number(shopSettings.duration) || 30;
 
-  while (current + duration <= end) {
+  while (current + duration <= finish) {
     const hour = String(Math.floor(current / 60)).padStart(2, "0");
     const minute = String(current % 60).padStart(2, "0");
     const value = `${hour}:${minute}`;
@@ -566,58 +343,263 @@ function generateTimes() {
   }
 }
 
-$("date")?.addEventListener("change", generateTimes);
+$("date").min = today();
+$("date").addEventListener("change", generateTimes);
 
-if ($("date")) {
-  $("date").min = localDateString();
-}
+// إرسال الحجز
+$("bookingForm").addEventListener("submit", async event => {
+  event.preventDefault();
 
-// Logout
-$("customerLogout")?.addEventListener("click", async () => {
-  stopListeners();
-  await signOut(auth);
-  showScreen("landing");
-});
-
-$("adminLogout")?.addEventListener("click", async () => {
-  stopListeners();
-  await signOut(auth);
-  showScreen("landing");
-});
-
-// Browser notification permission
-$("notify")?.addEventListener("click", async () => {
-  if (!("Notification" in window)) {
-    alert("هذا المتصفح لا يدعم الإشعارات.");
+  if (!currentUser || !currentUser.isAnonymous || !customerProfile) {
+    message("bookingMsg", "يرجى تسجيل بياناتك أولاً.");
     return;
   }
 
-  const permission = await Notification.requestPermission();
+  if (!shopSettings.isOpen) {
+    message("bookingMsg", "المحل مغلق مؤقتًا.");
+    return;
+  }
 
-  if (permission === "granted") {
-    alert("تم السماح بإشعارات المتصفح. لم يتم إعداد إشعارات الحجوزات الفورية بعد.");
-  } else {
-    alert("لم يتم السماح بالإشعارات.");
+  const service = $("service").value;
+  const date = $("date").value;
+  const time = $("time").value;
+  const note = $("note").value.trim();
+
+  if (!date || !time) {
+    message("bookingMsg", "اختر التاريخ والساعة.");
+    return;
+  }
+
+  if (date < today()) {
+    message("bookingMsg", "لا يمكن اختيار تاريخ مضى.");
+    return;
+  }
+
+  try {
+    message("bookingMsg", "جارٍ إرسال طلبك...");
+
+    await addDoc(collection(db, "bookings"), {
+      userId: currentUser.uid,
+      name: customerProfile.name,
+      phone: customerProfile.phone,
+      service: service,
+      date: date,
+      time: time,
+      note: note,
+      status: "pending",
+      createdAt: serverTimestamp()
+    });
+
+    $("bookingForm").reset();
+    $("date").min = today();
+    generateTimes();
+
+    message("bookingMsg", "تم إرسال الحجز. انتظر موافقة الحلاق.");
+
+  } catch (error) {
+    console.error(error);
+    message("bookingMsg", "تعذر إرسال الحجز: " + error.message);
   }
 });
 
-// Install application
-window.addEventListener("beforeinstallprompt", event => {
+// حجوزات الزبون
+function loadMyBookings(uid) {
+  if (stopMyBookings) stopMyBookings();
+
+  const q = query(
+    collection(db, "bookings"),
+    where("userId", "==", uid)
+  );
+
+  stopMyBookings = onSnapshot(q, snapshot => {
+    const container = $("myBookings");
+
+    if (snapshot.empty) {
+      container.textContent = "لا توجد حجوزات.";
+      return;
+    }
+
+    const rows = [];
+
+    snapshot.forEach(item => {
+      const b = item.data();
+
+      const status = {
+        pending: "قيد الانتظار",
+        accepted: "مقبول",
+        rejected: "مرفوض"
+      }[b.status] || b.status;
+
+      rows.push(`
+        <div class="booking">
+          <b>${escapeHTML(b.service)}</b>
+          <p>التاريخ: ${escapeHTML(b.date)}</p>
+          <p>الساعة: ${escapeHTML(b.time)}</p>
+          <p>الحالة: ${escapeHTML(status)}</p>
+        </div>
+      `);
+    });
+
+    container.innerHTML = rows.join("");
+
+  }, error => {
+    console.error(error);
+    message("bookingMsg", "تعذر تحميل الحجوزات: " + error.message);
+  });
+}
+
+// حجوزات المدير
+function loadAllBookings() {
+  if (stopBookings) stopBookings();
+
+  stopBookings = onSnapshot(collection(db, "bookings"), snapshot => {
+    const container = $("allBookings");
+    const pendingItems = [];
+    let pendingCount = 0;
+    let todayCount = 0;
+
+    snapshot.forEach(item => {
+      const b = item.data();
+
+      if (b.status === "pending") pendingCount++;
+
+      if (b.status === "accepted" && b.date === today()) {
+        todayCount++;
+      }
+
+      const buttons = b.status === "pending"
+        ? `<button data-action="accept" data-id="${escapeHTML(item.id)}">قبول</button>
+           <button data-action="reject" data-id="${escapeHTML(item.id)}">رفض</button>`
+        : "";
+
+      pendingItems.push(`
+        <div class="booking">
+          <h3>${escapeHTML(b.name)}</h3>
+          <p>الهاتف: ${escapeHTML(b.phone)}</p>
+          <p>الخدمة: ${escapeHTML(b.service)}</p>
+          <p>التاريخ: ${escapeHTML(b.date)}</p>
+          <p>الساعة: ${escapeHTML(b.time)}</p>
+          <p>الملاحظة: ${escapeHTML(b.note || "لا توجد")}</p>
+          <p>الحالة: ${escapeHTML(b.status)}</p>
+          ${buttons}
+        </div>
+      `);
+    });
+
+    $("pending").textContent = pendingCount;
+    $("today").textContent = todayCount;
+
+    container.innerHTML = pendingItems.length
+      ? pendingItems.join("")
+      : "لا توجد حجوزات.";
+
+  }, error => {
+    console.error(error);
+    message("settingsMsg", "تعذر تحميل الحجوزات: " + error.message);
+  });
+}
+
+// قبول أو رفض الحجز
+$("allBookings").addEventListener("click", async event => {
+  const button = event.target.closest("[data-action]");
+  if (!button) return;
+
+  const status = button.dataset.action === "accept"
+    ? "accepted"
+    : "rejected";
+
+  try {
+    await updateDoc(doc(db, "bookings", button.dataset.id), {
+      status: status,
+      updatedAt: serverTimestamp()
+    });
+  } catch (error) {
+    console.error(error);
+    alert("تعذر تحديث الحجز: " + error.message);
+  }
+});
+
+// حفظ ساعات العمل ومدة الموعد
+$("settings").addEventListener("submit", async event => {
   event.preventDefault();
-  installPrompt = event;
-  $("install")?.classList.remove("hidden");
+
+  const hours = $("hours").value.trim();
+  const duration = Number($("duration").value);
+
+  if (
+    !/^\d{2}:\d{2}-\d{2}:\d{2}$/.test(hours) ||
+    !Number.isInteger(duration) ||
+    duration < 15 ||
+    duration > 180
+  ) {
+    message("settingsMsg", "تحقق من ساعات العمل ومدة الموعد.");
+    return;
+  }
+
+  try {
+    await setDoc(doc(db, "settings", "shop"), {
+      hours: hours,
+      duration: duration
+    }, { merge: true });
+
+    shopSettings.hours = hours;
+    shopSettings.duration = duration;
+    generateTimes();
+
+    message("settingsMsg", "تم حفظ الإعدادات بنجاح.");
+
+  } catch (error) {
+    console.error(error);
+    message("settingsMsg", "تعذر الحفظ: " + error.message);
+  }
 });
 
-$("install")?.addEventListener("click", async () => {
-  if (!installPrompt) return;
+// فتح أو إغلاق المحل
+function updateShopStatus() {
+  if ($("shopStatusText")) {
+    $("shopStatusText").textContent = shopSettings.isOpen
+      ? "المحل مفتوح ويستقبل الحجوزات"
+      : "المحل مغلق مؤقتًا";
+  }
 
-  installPrompt.prompt();
-  await installPrompt.userChoice;
-  installPrompt = null;
-  $("install")?.classList.add("hidden");
+  if ($("shopStatusButton")) {
+    $("shopStatusButton").textContent = shopSettings.isOpen
+      ? "إغلاق المحل مؤقتًا"
+      : "فتح المحل";
+  }
+}
+
+$("shopStatusButton").addEventListener("click", async () => {
+  try {
+    const next = !shopSettings.isOpen;
+
+    await setDoc(doc(db, "settings", "shop"), {
+      isOpen: next
+    }, { merge: true });
+
+    shopSettings.isOpen = next;
+    updateShopStatus();
+
+  } catch (error) {
+    console.error(error);
+    alert("تعذر تغيير حالة المحل: " + error.message);
+  }
 });
 
-// Initial screen
+// الخروج
+$("customerLogout").addEventListener("click", async () => {
+  stopListeners();
+  customerProfile = null;
+  await signOut(auth);
+  showScreen("landing");
+});
+
+$("adminLogout").addEventListener("click", async () => {
+  stopListeners();
+  await signOut(auth);
+  showScreen("landing");
+});
+
 showScreen("landing");
 
-console.log("Barber La Roma initialized");
+console.log("Barber La Roma ready - no SMS customer registration");
