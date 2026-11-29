@@ -1,267 +1,147 @@
 
-<!doctype html>
+<!DOCTYPE html>
 <html lang="ar" dir="rtl">
 <head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width,initial-scale=1">
-  <meta name="theme-color" content="#101010">
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111111">
   <title>Barber La Roma</title>
-  <link rel="manifest" href="/manifest.json">
-  <link rel="stylesheet" href="/style.css">
+  <link rel="stylesheet" href="./style.css">
+  <link rel="manifest" href="./manifest.json">
 </head>
-
 <body>
 
 <header>
-  <div class="logo">BARBER <span>LA ROMA</span></div>
-  <button id="install" class="outline hidden" type="button">
-    تثبيت التطبيق
-  </button>
+  <h2>BARBER <span>LA ROMA</span></h2>
 </header>
 
 <main>
 
-  <!-- الصفحة الرئيسية -->
   <section id="landing" class="screen">
-    <div class="hero">
-      <small>WELCOME TO</small>
-      <h1>Barber <em>La Roma</em></h1>
-      <p>أناقتك تبدأ من هنا</p>
-      <button class="gold" id="toAuth" type="button">
-        احجز موعدك
-      </button>
-    </div>
-
-    <div class="panel">
-      <h2>خدماتنا</h2>
-      <div class="services">
-        <div>حلاقة شعر</div>
-        <div>حلاقة لحية</div>
-        <div>شعر + لحية</div>
-      </div>
-    </div>
-
-    <button id="adminEntry" class="link" type="button">
-      دخول الإدارة
-    </button>
+    <h1>Barber La Roma</h1>
+    <p>أناقتك تبدأ من هنا</p>
+    <button id="toAuth" type="button">احجز موعدك</button>
+    <button id="adminEntry" type="button">دخول الإدارة</button>
   </section>
 
-  <!-- دخول الزبون -->
   <section id="auth" class="screen hidden">
-    <button class="back" data-go="landing" type="button">
-      رجوع
-    </button>
+    <h2>تسجيل الزبون</h2>
+    <p>أدخل اسمك ورقم هاتفك</p>
 
-    <div class="panel">
-      <h2>حساب الزبون</h2>
-      <p>أدخل رقم هاتفك لاستقبال رمز التحقق</p>
+    <form id="customerRegisterForm">
+      <label>الاسم الكامل</label>
+      <input id="customerName" type="text"
+        maxlength="60" placeholder="اسمك الكامل" required>
 
-      <label>
-        رقم الهاتف
-        <input
-          id="regPhone"
-          type="tel"
-          inputmode="tel"
-          autocomplete="tel"
-          placeholder="+213XXXXXXXXX"
-          required
-        >
-      </label>
+      <label>رقم الهاتف</label>
+      <input id="customerPhone" type="tel"
+        inputmode="tel" placeholder="0550123456" required>
 
-      <div id="recaptcha-container"></div>
-
-      <button id="sendCode" class="gold full" type="button">
-        إرسال رمز التحقق
+      <button id="registerCustomer" type="submit">
+        متابعة
       </button>
+    </form>
 
-      <div id="codeArea" class="hidden">
-        <label>
-          رمز SMS
-          <input
-            id="smsCode"
-            type="text"
-            inputmode="numeric"
-            maxlength="6"
-            autocomplete="one-time-code"
-            placeholder="أدخل الرمز"
-          >
-        </label>
-
-        <button id="verifyCode" class="gold full" type="button">
-          تأكيد الدخول
-        </button>
-      </div>
-
-      <p id="authMsg" class="message"></p>
-    </div>
+    <p id="authMsg"></p>
+    <button data-go="landing" type="button">رجوع</button>
   </section>
 
-  <!-- واجهة الزبون -->
   <section id="customer" class="screen hidden">
+    <h2>مرحباً <span id="customerWelcome"></span></h2>
+    <p id="customerPhoneDisplay"></p>
 
-    <div class="bar">
-      <h2>مرحباً بك</h2>
-      <button id="customerLogout" class="outline" type="button">
-        خروج
-      </button>
-    </div>
+    <h3>احجز موعدك</h3>
+    <form id="bookingForm">
 
-    <div class="panel">
-      <h3>حجز موعد جديد</h3>
+      <label>الخدمة</label>
+      <select id="service" required>
+        <option value="حلاقة شعر">حلاقة شعر</option>
+        <option value="حلاقة لحية">حلاقة لحية</option>
+        <option value="شعر ولحية">شعر ولحية</option>
+      </select>
 
-      <form id="bookingForm">
+      <label>التاريخ</label>
+      <input id="date" type="date" required>
 
-        <label>
-          الخدمة
-          <select id="service" required>
-            <option value="حلاقة شعر">حلاقة شعر</option>
-            <option value="حلاقة لحية">حلاقة لحية</option>
-            <option value="شعر + لحية">شعر + لحية</option>
-          </select>
-        </label>
+      <label>الساعة</label>
+      <select id="time" required>
+        <option value="">اختر التاريخ أولاً</option>
+      </select>
 
-        <label>
-          التاريخ
-          <input id="date" type="date" required>
-        </label>
+      <label>ملاحظة</label>
+      <textarea id="note" placeholder="ملاحظة اختيارية"></textarea>
 
-        <label>
-          الساعة
-          <select id="time" required>
-            <option value="">اختر التاريخ أولاً</option>
-          </select>
-        </label>
+      <button type="submit">إرسال طلب الحجز</button>
+    </form>
 
-        <label>
-          ملاحظة
-          <textarea id="note" maxlength="250"></textarea>
-        </label>
+    <p id="bookingMsg"></p>
 
-        <button class="gold full" type="submit">
-          إرسال طلب الحجز
-        </button>
+    <h3>حجوزاتي</h3>
+    <div id="myBookings">لا توجد حجوزات.</div>
 
-      </form>
-
-      <p id="bookingMsg" class="message"></p>
-    </div>
-
-    <div class="panel">
-      <h3>مواعيدي</h3>
-      <div id="myBookings">لا توجد مواعيد بعد.</div>
-    </div>
-
+    <button id="customerLogout" type="button">خروج</button>
   </section>
 
-  <!-- دخول الإدارة -->
   <section id="adminLogin" class="screen hidden">
+    <h2>دخول الإدارة</h2>
 
-    <button class="back" data-go="landing" type="button">
-      رجوع
-    </button>
+    <form id="adminForm">
+      <label>البريد الإلكتروني</label>
+      <input id="adminEmail" type="email" required>
 
-    <div class="panel">
-      <h2>دخول الإدارة</h2>
+      <label>كلمة المرور</label>
+      <input id="adminPassword" type="password" required>
 
-      <form id="adminForm">
+      <button type="submit">دخول</button>
+    </form>
 
-        <label>
-          البريد الإداري
-          <input id="adminEmail" type="email" autocomplete="username" required>
-        </label>
-
-        <label>
-          كلمة المرور
-          <input id="adminPassword" type="password" autocomplete="current-password" required>
-        </label>
-
-        <button class="gold full" type="submit">
-          دخول
-        </button>
-
-      </form>
-
-      <p id="adminMsg" class="message"></p>
-    </div>
+    <p id="adminMsg"></p>
+    <button data-go="landing" type="button">رجوع</button>
   </section>
 
-  <!-- لوحة الإدارة -->
   <section id="admin" class="screen hidden">
+    <h2>لوحة الإدارة</h2>
 
-    <div class="bar">
-      <div>
-        <small>لوحة الإدارة الخاصة</small>
-        <h2>طلبات الحجز</h2>
-      </div>
+    <button id="adminLogout" type="button">خروج</button>
 
-      <button id="adminLogout" class="outline" type="button">
-        خروج
-      </button>
+    <div>
+      <p>الحجوزات المنتظرة: <span id="pending">0</span></p>
+      <p>حجوزات اليوم المقبولة: <span id="today">0</span></p>
     </div>
 
-    <div class="stats">
-      <div>
-        <b id="pending">0</b>
-        <small>قيد الانتظار</small>
-      </div>
+    <h3>إدارة الحجوزات</h3>
+    <div id="allBookings">جار التحميل...</div>
 
-      <div>
-        <b id="today">0</b>
-        <small>مواعيد اليوم المقبولة</small>
-      </div>
-    </div>
+    <hr>
 
-    <div class="panel">
-      <div class="bar">
-        <h3>الحجوزات</h3>
-        <button id="notify" class="gold" type="button">
-          تفعيل الإشعارات
-        </button>
-      </div>
+    <h3>إعدادات المحل</h3>
 
-      <div id="allBookings">جار التحميل...</div>
-    </div>
+    <form id="settings">
+      <label>ساعات العمل</label>
+      <input id="hours" value="09:00-20:00" required>
 
-    <div class="panel">
-      <h3>إعدادات المحل</h3>
+      <label>مدة الموعد بالدقائق</label>
+      <input id="duration" type="number" min="15" max="180"
+        value="30" required>
 
-      <form id="settings">
+      <button type="submit">حفظ الإعدادات</button>
+    </form>
 
-        <label>
-          ساعات العمل
-          <input id="hours" value="09:00-20:00" required>
-        </label>
+    <p id="settingsMsg"></p>
 
-        <label>
-          مدة الموعد بالدقائق
-          <input
-            id="duration"
-            type="number"
-            min="15"
-            max="180"
-            value="30"
-            required
-          >
-        </label>
-
-        <button class="gold" type="submit">
-          حفظ
-        </button>
-
-      </form>
-
-      <p id="settingsMsg" class="message"></p>
-    </div>
-
+    <h3>حالة المحل</h3>
+    <p id="shopStatusText"></p>
+    <button id="shopStatusButton" type="button">
+      تغيير حالة المحل
+    </button>
   </section>
 
 </main>
 
 <footer>
-  © Barber La Roma
+  <p>© Barber La Roma</p>
 </footer>
 
-<script type="module" src="/app.js"></script>
-
+<script type="module" src="./app.js"></script>
 </body>
 </html>
